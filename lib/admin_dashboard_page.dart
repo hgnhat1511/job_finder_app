@@ -6,6 +6,8 @@ import 'package:job_finder_app/helper.dart';
 import 'package:job_finder_app/job_repository.dart';
 import 'package:job_finder_app/member_repository.dart';
 import 'package:job_finder_app/session_helper.dart';
+import 'package:job_finder_app/sub_category.dart';
+import 'package:job_finder_app/sub_category_repository.dart';
 
 class AdminDashboardPage extends StatefulWidget {
   final String _title;
@@ -155,6 +157,13 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                               icon: const Icon(Icons.add_circle_outline),
                               label: const Text('Thêm ngành nghề'),
                             ),
+                            OutlinedButton.icon(
+                              onPressed: _categories.isEmpty
+                                  ? null
+                                  : _onAddSubCategory,
+                              icon: const Icon(Icons.playlist_add),
+                              label: const Text('Thêm chuyên môn'),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 20),
@@ -279,6 +288,17 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                                     ),
                                     title: Text(c.name),
                                     subtitle: Text(c.title),
+                                    trailing: IconButton(
+                                      tooltip: 'Xóa ngành nghề',
+                                      onPressed: c.id == null
+                                          ? null
+                                          : () => _onDeleteCategory(c),
+                                      icon: const Icon(
+                                        Icons.delete_outline,
+                                        color: Colors.red,
+                                        size: 20,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],
@@ -344,32 +364,155 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
   }
 
   Future<void> _onAddCategory() async {
-    final nameCtrl = TextEditingController();
-    final titleCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-
-    bool? added = await showDialog<bool>(
+    final bool? added = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Thêm ngành nghề mới'),
-        content: Form(
-          key: formKey,
+      builder: (_) => const _TaxonomyFormDialog(
+        title: 'Thêm ngành nghề mới',
+        nameLabel: 'Tên ngành nghề *',
+        emptyNameError: 'Nhập tên ngành',
+      ),
+    );
+    if (added == true && mounted) {
+      showMessage(context, 'Đã thêm ngành nghề mới');
+      _loadStats();
+    }
+  }
+
+  Future<void> _onAddSubCategory() async {
+    if (_categories.isEmpty) return;
+    final bool? added = await showDialog<bool>(
+      context: context,
+      builder: (_) => _TaxonomyFormDialog(
+        title: 'Thêm chuyên môn mới',
+        nameLabel: 'Tên chuyên môn *',
+        emptyNameError: 'Nhập tên chuyên môn',
+        categories: _categories,
+      ),
+    );
+    if (added == true && mounted) {
+      showMessage(context, 'Đã thêm chuyên môn mới');
+      _loadStats();
+    }
+  }
+
+  Future<void> _onDeleteCategory(Category cat) async {
+    if (cat.id == null) return;
+    final int usedCount = await CategoryRepository.countJobs(cat.id!);
+    if (!mounted) return;
+    if (usedCount > 0) {
+      showMessage(
+        context,
+        'Không thể xóa "${cat.name}" vì đang có $usedCount tin tuyển dụng liên kết',
+      );
+      return;
+    }
+
+    final bool ok = await Helper.confirmAction(
+      context,
+      title: 'Xóa ngành nghề',
+      message: 'Xóa ngành nghề "${cat.name}" và các chuyên môn trống?',
+      confirmText: 'Xóa',
+    );
+    if (!ok) return;
+
+    final int ret = await CategoryRepository.delete(cat.id!);
+    if (!mounted) return;
+    if (ret > 0) {
+      showMessage(context, 'Đã xóa ngành nghề "${cat.name}"');
+      _loadStats();
+    }
+  }
+}
+
+class _TaxonomyFormDialog extends StatefulWidget {
+  final String title;
+  final String nameLabel;
+  final String emptyNameError;
+  final List<Category>? categories;
+
+  const _TaxonomyFormDialog({
+    required this.title,
+    required this.nameLabel,
+    required this.emptyNameError,
+    this.categories,
+  });
+
+  @override
+  State<_TaxonomyFormDialog> createState() => _TaxonomyFormDialogState();
+}
+
+class _TaxonomyFormDialogState extends State<_TaxonomyFormDialog> {
+  final TextEditingController _nameCtrl = TextEditingController();
+  final TextEditingController _titleCtrl = TextEditingController();
+  final TextEditingController _descCtrl = TextEditingController();
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+  int? _selectedCategoryId;
+
+  @override
+  void initState() {
+    super.initState();
+    final cats = widget.categories;
+    if (cats != null && cats.isNotEmpty) {
+      _selectedCategoryId = cats.first.id;
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _titleCtrl.dispose();
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cats = widget.categories;
+    return AlertDialog(
+      title: Text(widget.title),
+      content: Form(
+        key: _formKey,
+        child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (cats != null) ...[
+                DropdownButtonFormField<int>(
+                  initialValue: _selectedCategoryId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Thuộc ngành nghề *',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: cats
+                      .where((c) => c.id != null)
+                      .map(
+                        (c) => DropdownMenuItem(
+                          value: c.id!,
+                          child: Text(c.name),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (v) {
+                    if (v != null) {
+                      setState(() => _selectedCategoryId = v);
+                    }
+                  },
+                ),
+                const SizedBox(height: 10),
+              ],
               TextFormField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Tên ngành nghề *',
-                  border: OutlineInputBorder(),
+                controller: _nameCtrl,
+                decoration: InputDecoration(
+                  labelText: widget.nameLabel,
+                  border: const OutlineInputBorder(),
                 ),
                 validator: (v) =>
-                    v == null || v.trim().isEmpty ? 'Nhập tên ngành' : null,
+                    v == null || v.trim().isEmpty ? widget.emptyNameError : null,
               ),
               const SizedBox(height: 10),
               TextFormField(
-                controller: titleCtrl,
+                controller: _titleCtrl,
                 decoration: const InputDecoration(
                   labelText: 'Tiêu đề mô tả *',
                   border: OutlineInputBorder(),
@@ -379,7 +522,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
               ),
               const SizedBox(height: 10),
               TextFormField(
-                controller: descCtrl,
+                controller: _descCtrl,
                 decoration: const InputDecoration(
                   labelText: 'Mô tả ngắn',
                   border: OutlineInputBorder(),
@@ -388,38 +531,43 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Hủy'),
-          ),
-          ElevatedButton(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
-              int ret = await CategoryRepository.add(
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Hủy'),
+        ),
+        ElevatedButton(
+          onPressed: () async {
+            if (!_formKey.currentState!.validate()) return;
+            final nav = Navigator.of(context);
+            final int ret;
+            if (cats != null && _selectedCategoryId != null) {
+              ret = await SubCategoryRepository.add(
+                SubCategory(
+                  categoryId: _selectedCategoryId!,
+                  name: _nameCtrl.text.trim(),
+                  title: _titleCtrl.text.trim(),
+                  description: _descCtrl.text.trim(),
+                  imageUrl: 'mobile.png',
+                ),
+              );
+            } else {
+              ret = await CategoryRepository.add(
                 Category(
-                  name: nameCtrl.text.trim(),
-                  title: titleCtrl.text.trim(),
-                  description: descCtrl.text.trim(),
+                  name: _nameCtrl.text.trim(),
+                  title: _titleCtrl.text.trim(),
+                  description: _descCtrl.text.trim(),
                   icon: 'it.png',
                 ),
               );
-              if (!ctx.mounted) return;
-              Navigator.pop(ctx, ret > 0);
-            },
-            child: const Text('Thêm'),
-          ),
-        ],
-      ),
+            }
+            if (!mounted) return;
+            nav.pop(ret > 0);
+          },
+          child: const Text('Thêm'),
+        ),
+      ],
     );
-
-    nameCtrl.dispose();
-    titleCtrl.dispose();
-    descCtrl.dispose();
-
-    if (added == true && mounted) {
-      showMessage(context, 'Đã thêm ngành nghề mới');
-      _loadStats();
-    }
   }
 }

@@ -112,7 +112,8 @@ class DbHelper {
     """);
     await db.execute("""
       INSERT INTO applicationStatus(id, name) VALUES
-      (1, 'Submitted'), (2, 'Reviewing'), (3, 'Interview'), (4, 'Accepted'), (5, 'Rejected');
+      (1, 'Submitted'), (2, 'Reviewing'), (3, 'Interview'), (4, 'Accepted'), (5, 'Rejected'),
+      (6, 'InterviewConfirmed'), (7, 'OfferAccepted');
     """);
 
     await db.execute("""
@@ -124,6 +125,7 @@ class DbHelper {
         cvSummary TEXT NOT NULL,
         coverLetter TEXT,
         employerNote TEXT,
+        candidateResponse TEXT,
         appliedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(jobId, candidateId)
       )
@@ -136,6 +138,21 @@ class DbHelper {
         jobId INTEGER NOT NULL REFERENCES job(id) ON DELETE CASCADE,
         createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
         UNIQUE(memberId, jobId)
+      )
+    """);
+
+    await db.execute("""
+      CREATE TABLE appNotification(
+        id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+        recipientId TEXT NOT NULL REFERENCES member(id) ON DELETE CASCADE,
+        title TEXT NOT NULL,
+        message TEXT NOT NULL,
+        type TEXT NOT NULL,
+        relatedJobId INTEGER REFERENCES job(id) ON DELETE SET NULL,
+        relatedApplicationId INTEGER REFERENCES application(id) ON DELETE SET NULL,
+        targetRoute TEXT,
+        isRead INTEGER NOT NULL DEFAULT 0,
+        createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
       )
     """);
 
@@ -730,17 +747,73 @@ class DbHelper {
     // Seed việc đã lưu
     await db.insert('savedJob', {'id': 1, 'memberId': 'cand_001', 'jobId': 2});
     await db.insert('savedJob', {'id': 2, 'memberId': 'cand_001', 'jobId': 3});
+
+    // Seed thông báo mẫu cho Ứng viên và Nhà tuyển dụng
+    await db.insert('appNotification', {
+      'recipientId': 'cand_001',
+      'title': 'Lời mời phỏng vấn mới',
+      'message':
+          'FPT Software mời bạn phỏng vấn vị trí "Lập trình viên Flutter (Middle/Senior)": Mời phỏng vấn kỹ thuật lúc 14:00 thứ Sáu qua Google Meet.',
+      'type': 'interview',
+      'relatedJobId': 1,
+      'relatedApplicationId': 1,
+      'targetRoute': '/my_applications',
+      'isRead': 0,
+    });
+    await db.insert('appNotification', {
+      'recipientId': 'emp_fpt_01',
+      'title': 'Hồ sơ ứng tuyển đang chờ xử lý',
+      'message':
+          'Ứng viên Nguyễn Minh Anh đã gửi hồ sơ ứng tuyển vị trí "Lập trình viên Flutter (Middle/Senior)".',
+      'type': 'application',
+      'relatedJobId': 1,
+      'relatedApplicationId': 1,
+      'targetRoute': '/employer_applications',
+      'isRead': 0,
+    });
   }
 
   Future<Database> _initDb() async {
     final String dbPath = _customPath ?? join(await getDatabasesPath(), 'jobFinder.db');
     return await openDatabase(
       dbPath,
-      version: 1,
+      version: 3,
       onConfigure: (Database db) async {
         await db.execute('PRAGMA foreign_keys = ON;');
       },
       onCreate: (Database db, int version) => _createDb(db),
+      onUpgrade: (Database db, int oldVersion, int newVersion) async {
+        if (oldVersion < 2) {
+          final cols = await db.rawQuery('PRAGMA table_info(application)');
+          final hasCol =
+              cols.any((c) => c['name'] == 'candidateResponse');
+          if (!hasCol) {
+            await db.execute(
+              'ALTER TABLE application ADD COLUMN candidateResponse TEXT;',
+            );
+          }
+        }
+        if (oldVersion < 3) {
+          await db.execute("""
+            INSERT OR IGNORE INTO applicationStatus(id, name) VALUES
+            (6, 'InterviewConfirmed'), (7, 'OfferAccepted');
+          """);
+          await db.execute("""
+            CREATE TABLE IF NOT EXISTS appNotification(
+              id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+              recipientId TEXT NOT NULL REFERENCES member(id) ON DELETE CASCADE,
+              title TEXT NOT NULL,
+              message TEXT NOT NULL,
+              type TEXT NOT NULL,
+              relatedJobId INTEGER REFERENCES job(id) ON DELETE SET NULL,
+              relatedApplicationId INTEGER REFERENCES application(id) ON DELETE SET NULL,
+              targetRoute TEXT,
+              isRead INTEGER NOT NULL DEFAULT 0,
+              createdAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+          """);
+        }
+      },
     );
   }
 

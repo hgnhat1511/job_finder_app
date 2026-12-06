@@ -4,6 +4,7 @@ import 'package:job_finder_app/category_repository.dart';
 import 'package:job_finder_app/helper.dart';
 import 'package:job_finder_app/job.dart';
 import 'package:job_finder_app/job_repository.dart';
+import 'package:job_finder_app/notification_repository.dart';
 import 'package:job_finder_app/session_helper.dart';
 import 'package:job_finder_app/sub_category.dart';
 import 'package:job_finder_app/sub_category_repository.dart';
@@ -564,13 +565,17 @@ class _PostJobPageState extends State<PostJobPage> {
   }
 
   Future<void> _pickDeadline() async {
-    final DateTime initial =
+    final DateTime first = DateTime(2025, 1, 1);
+    final DateTime last = DateTime(2030, 12, 31);
+    DateTime initial =
         DateTime.tryParse(_deadlineController.text) ?? DateTime(2026, 12, 31);
+    if (initial.isBefore(first)) initial = first;
+    if (initial.isAfter(last)) initial = last;
     final DateTime? picked = await showDatePicker(
       context: context,
       initialDate: initial,
-      firstDate: DateTime(2025, 1, 1),
-      lastDate: DateTime(2030, 12, 31),
+      firstDate: first,
+      lastDate: last,
     );
     if (picked != null) {
       final String m = picked.month.toString().padLeft(2, '0');
@@ -614,11 +619,23 @@ class _PostJobPageState extends State<PostJobPage> {
       deadline: _deadlineController.text.trim(),
     );
 
-    int ret;
-    if (_editingJob == null) {
-      ret = await JobRepository.add(job);
-    } else {
-      ret = await JobRepository.update(job);
+    final bool isNew = _editingJob == null;
+    final int ret = isNew
+        ? await JobRepository.add(job)
+        : await JobRepository.update(job);
+    final int? targetJobId = isNew ? ret : job.id;
+    if (ret > 0 && statusToSave == 1) {
+      await NotificationRepository.notifyByRole(
+        'admin',
+        title: isNew
+            ? 'Tin tuyển dụng mới chờ duyệt'
+            : 'Tin tuyển dụng vừa chỉnh sửa chờ duyệt',
+        message:
+            '${job.companyName} vừa ${isNew ? 'đăng' : 'cập nhật'} tin "${job.title}" (${job.location}) đang chờ kiểm duyệt.',
+        type: 'job_status',
+        relatedJobId: targetJobId,
+        targetRoute: '/admin_jobs',
+      );
     }
 
     if (!mounted) return;

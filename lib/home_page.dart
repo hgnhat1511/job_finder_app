@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:job_finder_app/application_repository.dart';
 import 'package:job_finder_app/category.dart';
 import 'package:job_finder_app/category_repository.dart';
 import 'package:job_finder_app/helper.dart';
 import 'package:job_finder_app/job.dart';
 import 'package:job_finder_app/job_repository.dart';
+import 'package:job_finder_app/notification_repository.dart';
+import 'package:job_finder_app/saved_job.dart';
+import 'package:job_finder_app/saved_job_repository.dart';
 import 'package:job_finder_app/session_helper.dart';
 import 'package:job_finder_app/sub_category.dart';
 import 'package:job_finder_app/sub_category_repository.dart';
@@ -26,6 +30,18 @@ class _HomePageState extends State<HomePage> {
     'Remote',
     'Internship',
   ];
+  final Map<int, String> _salaryFilters = const {
+    0: 'Mức lương: Tất cả',
+    10: 'Từ 10 triệu trở lên',
+    15: 'Từ 15 triệu trở lên',
+    25: 'Từ 25 triệu trở lên',
+  };
+  final Map<String, String> _sortOptions = const {
+    'newest': 'Sắp xếp: Mới nhất',
+    'salary_desc': 'Lương cao đến thấp',
+    'salary_asc': 'Lương thấp đến cao',
+    'deadline_asc': 'Hạn nộp gần nhất',
+  };
 
   String? _memberId;
   String? _role;
@@ -36,6 +52,12 @@ class _HomePageState extends State<HomePage> {
   int? _categoryId;
   String _selectedLocation = 'Tất cả';
   String _selectedJobType = 'Tất cả';
+  int _minSalary = 0;
+  String _sortBy = 'newest';
+  Set<int> _savedJobIds = {};
+  Set<int> _appliedJobIds = {};
+  int _unreadNotifications = 0;
+  int _authEpoch = 0;
 
   List<Category> _categories = [];
   List<SubCategory> _subCategories = [];
@@ -66,18 +88,30 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _loadData() async {
+    final int epoch = _authEpoch;
     String? mid = await SessionHelper.memberId;
     String? role = await SessionHelper.role;
     String? eml = await SessionHelper.email;
     String? gName = await SessionHelper.givenName;
     String? sName = await SessionHelper.surname;
-    if (!mounted) return;
+    Set<int> savedIds = {};
+    Set<int> appliedIds = {};
+    int unreadCount = 0;
+    if (mid != null) {
+      savedIds = await SavedJobRepository.getSavedJobIds(mid);
+      appliedIds = await ApplicationRepository.getAppliedJobIds(mid);
+      unreadCount = await NotificationRepository.countUnread(mid);
+    }
+    if (!mounted || epoch != _authEpoch) return;
     setState(() {
       _memberId = mid;
       _role = role;
       _email = eml;
       _givenName = gName;
       _surname = sName;
+      _savedJobIds = savedIds;
+      _appliedJobIds = appliedIds;
+      _unreadNotifications = unreadCount;
     });
   }
 
@@ -117,6 +151,8 @@ class _HomePageState extends State<HomePage> {
       subCategoryIds: _selectedSubCategories.toList(),
       location: _selectedLocation,
       jobType: _selectedJobType,
+      minSalary: _minSalary.toDouble(),
+      sortBy: _sortBy,
     );
     if (!mounted) return;
     setState(() {
@@ -160,6 +196,20 @@ class _HomePageState extends State<HomePage> {
               onPressed: _onLogin,
               icon: const Icon(Icons.login),
               label: const Text('Đăng nhập'),
+            )
+          else
+            IconButton(
+              tooltip: 'Thông báo',
+              onPressed: () async {
+                await Navigator.pushNamed(context, '/notifications');
+                await _loadData();
+                await _loadJobs();
+              },
+              icon: Badge.count(
+                count: _unreadNotifications,
+                isLabelVisible: _unreadNotifications > 0,
+                child: const Icon(Icons.notifications_outlined),
+              ),
             ),
           Builder(
             builder: (ctx) => IconButton(
@@ -181,7 +231,7 @@ class _HomePageState extends State<HomePage> {
           slivers: [
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -244,7 +294,7 @@ class _HomePageState extends State<HomePage> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 6),
                     // Lọc ngành nghề (Category)
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -253,8 +303,9 @@ class _HomePageState extends State<HomePage> {
                           final bool selected =
                               _categoryId != null && _categoryId == cat.id;
                           return Padding(
-                            padding: const EdgeInsets.only(right: 8),
+                            padding: const EdgeInsets.only(right: 6),
                             child: FilterChip(
+                              visualDensity: VisualDensity.compact,
                               label: Text(cat.name),
                               avatar: Helper.assetImage(
                                 'assets/categories/${cat.icon}',
@@ -276,7 +327,7 @@ class _HomePageState extends State<HomePage> {
                         }).toList(),
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 4),
                     // Lọc chuyên môn (SubCategory)
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -287,6 +338,7 @@ class _HomePageState extends State<HomePage> {
                           return Padding(
                             padding: const EdgeInsets.only(right: 6),
                             child: FilterChip(
+                              visualDensity: VisualDensity.compact,
                               label: Text(
                                 sub.name,
                                 style: const TextStyle(fontSize: 12),
@@ -314,7 +366,7 @@ class _HomePageState extends State<HomePage> {
                         }).toList(),
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 4),
                     // Lọc hình thức làm việc
                     SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
@@ -323,6 +375,7 @@ class _HomePageState extends State<HomePage> {
                           return Padding(
                             padding: const EdgeInsets.only(right: 6),
                             child: ChoiceChip(
+                              visualDensity: VisualDensity.compact,
                               label: Text(type, style: const TextStyle(fontSize: 12)),
                               selected: _selectedJobType == type,
                               onSelected: (_) {
@@ -335,6 +388,71 @@ class _HomePageState extends State<HomePage> {
                           );
                         }).toList(),
                       ),
+                    ),
+                    const SizedBox(height: 6),
+                    // Lọc mức lương và sắp xếp
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<int>(
+                            initialValue: _minSalary,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                              prefixIcon: Icon(Icons.payments_outlined, size: 18),
+                            ),
+                            items: _salaryFilters.entries
+                                .map(
+                                  (e) => DropdownMenuItem(
+                                    value: e.key,
+                                    child: Text(
+                                      e.value,
+                                      style: const TextStyle(fontSize: 13),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                setState(() => _minSalary = val);
+                                _loadJobs();
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            initialValue: _sortBy,
+                            isExpanded: true,
+                            decoration: const InputDecoration(
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                              prefixIcon: Icon(Icons.sort, size: 18),
+                            ),
+                            items: _sortOptions.entries
+                                .map(
+                                  (e) => DropdownMenuItem(
+                                    value: e.key,
+                                    child: Text(
+                                      e.value,
+                                      style: const TextStyle(fontSize: 13),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                )
+                                .toList(),
+                            onChanged: (val) {
+                              if (val != null) {
+                                setState(() => _sortBy = val);
+                                _loadJobs();
+                              }
+                            },
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 8),
                     Row(
@@ -355,6 +473,8 @@ class _HomePageState extends State<HomePage> {
                             _selectedSubCategories.isNotEmpty ||
                             _selectedLocation != 'Tất cả' ||
                             _selectedJobType != 'Tất cả' ||
+                            _minSalary > 0 ||
+                            _sortBy != 'newest' ||
                             _searchController.text.isNotEmpty)
                           TextButton(
                             onPressed: _resetFilters,
@@ -392,7 +512,7 @@ class _HomePageState extends State<HomePage> {
                     return SliverGrid(
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: cols,
-                        mainAxisExtent: 204,
+                        mainAxisExtent: 222,
                         crossAxisSpacing: 12,
                         mainAxisSpacing: 12,
                       ),
@@ -419,6 +539,8 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildJobCard(Job item) {
+    final bool isSaved = item.id != null && _savedJobIds.contains(item.id);
+    final bool hasApplied = item.id != null && _appliedJobIds.contains(item.id);
     return Card(
       elevation: 2,
       clipBehavior: Clip.antiAlias,
@@ -461,6 +583,16 @@ class _HomePageState extends State<HomePage> {
                       ],
                     ),
                   ),
+                  if (_role == 'candidate' && item.id != null)
+                    IconButton(
+                      tooltip: isSaved ? 'Bỏ lưu' : 'Lưu việc làm',
+                      onPressed: () => _onToggleSaveCard(item.id!),
+                      icon: Icon(
+                        isSaved ? Icons.bookmark : Icons.bookmark_border,
+                        color: isSaved ? Colors.amber.shade800 : Colors.grey,
+                      ),
+                      visualDensity: VisualDensity.compact,
+                    ),
                 ],
               ),
               const SizedBox(height: 10),
@@ -474,6 +606,8 @@ class _HomePageState extends State<HomePage> {
                   ),
                   Helper.statusBadge(item.location, Colors.blue.shade700),
                   Helper.statusBadge(item.jobType, Colors.deepPurple),
+                  if (hasApplied)
+                    Helper.statusBadge('Đã ứng tuyển', Colors.teal),
                 ],
               ),
               const Spacer(),
@@ -579,6 +713,21 @@ class _HomePageState extends State<HomePage> {
                 title: const Text('Hồ sơ cá nhân'),
                 onTap: () => _openAndRefresh('/profile'),
               ),
+              ListTile(
+                leading: Badge.count(
+                  count: _unreadNotifications,
+                  isLabelVisible: _unreadNotifications > 0,
+                  child: const Icon(Icons.notifications_outlined),
+                ),
+                title: const Text('Thông báo'),
+                trailing: _unreadNotifications > 0
+                    ? Helper.statusBadge(
+                        '$_unreadNotifications mới',
+                        Colors.blue,
+                      )
+                    : null,
+                onTap: () => _openAndRefresh('/notifications'),
+              ),
               if (_role == 'candidate') ...[
                 const Divider(),
                 ListTile(
@@ -670,9 +819,26 @@ class _HomePageState extends State<HomePage> {
       _selectedSubCategories.clear();
       _selectedLocation = 'Tất cả';
       _selectedJobType = 'Tất cả';
+      _minSalary = 0;
+      _sortBy = 'newest';
     });
     _loadSubCategories();
     _loadJobs();
+  }
+
+  Future<void> _onToggleSaveCard(int jobId) async {
+    if (_memberId == null) return;
+    if (_savedJobIds.contains(jobId)) {
+      await SavedJobRepository.remove(_memberId!, jobId);
+      if (!mounted) return;
+      setState(() => _savedJobIds.remove(jobId));
+      showMessage(context, 'Đã bỏ lưu việc làm');
+    } else {
+      await SavedJobRepository.add(SavedJob(memberId: _memberId!, jobId: jobId));
+      if (!mounted) return;
+      setState(() => _savedJobIds.add(jobId));
+      showMessage(context, 'Đã lưu việc làm');
+    }
   }
 
   void _openAndRefresh(String route) async {
@@ -711,6 +877,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _onLogout() async {
+    _authEpoch++;
     await SessionHelper.delete();
     if (!mounted) return;
     setState(() {
@@ -719,6 +886,9 @@ class _HomePageState extends State<HomePage> {
       _email = null;
       _givenName = null;
       _surname = null;
+      _savedJobIds.clear();
+      _appliedJobIds.clear();
+      _unreadNotifications = 0;
     });
     showMessage(context, 'Đã đăng xuất');
   }

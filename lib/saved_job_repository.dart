@@ -32,6 +32,17 @@ class SavedJobRepository {
     return data.isNotEmpty;
   }
 
+  static Future<Set<int>> getSavedJobIds(String memberId) async {
+    Database db = await DbHelper.instance.database;
+    List<Map<String, Object?>> data = await db.query(
+      'savedJob',
+      columns: ['jobId'],
+      where: 'memberId = ?',
+      whereArgs: [memberId],
+    );
+    return data.map((row) => row['jobId'] as int).toSet();
+  }
+
   static Future<List<SavedJob>> getByMember(String memberId) async {
     Database db = await DbHelper.instance.database;
     String sql = """

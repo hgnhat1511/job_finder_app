@@ -26,6 +26,8 @@ class JobRepository {
     List<int>? subCategoryIds,
     String? location,
     String? jobType,
+    double? minSalary,
+    String sortBy = 'newest',
   }) async {
     Database db = await DbHelper.instance.database;
     final List<String> conditions = ['job.statusId = ?'];
@@ -55,9 +57,28 @@ class JobRepository {
       conditions.add('job.jobType = ?');
       args.add(jobType);
     }
+    if (minSalary != null && minSalary > 0) {
+      conditions.add('job.salaryMax >= ?');
+      args.add(minSalary);
+    }
+
+    final String orderBy;
+    switch (sortBy) {
+      case 'salary_desc':
+        orderBy = 'job.salaryMax DESC, job.salaryMin DESC, job.id DESC';
+        break;
+      case 'salary_asc':
+        orderBy = 'job.salaryMin ASC, job.salaryMax ASC, job.id DESC';
+        break;
+      case 'deadline_asc':
+        orderBy = 'job.deadline ASC, job.id DESC';
+        break;
+      default:
+        orderBy = 'job.id DESC';
+    }
 
     final String sql =
-        '$_baseSelect WHERE ${conditions.join(' AND ')} ORDER BY job.id DESC';
+        '$_baseSelect WHERE ${conditions.join(' AND ')} ORDER BY $orderBy';
     List<Map<String, Object?>> data = await db.rawQuery(sql, args);
     return data.map(Job.fromMap).toList();
   }

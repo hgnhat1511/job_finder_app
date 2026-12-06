@@ -15,6 +15,7 @@ class Application {
   final String cvSummary;
   final String? coverLetter;
   final String? employerNote;
+  final String? candidateResponse;
   final String? appliedAt;
 
   Application({
@@ -34,6 +35,7 @@ class Application {
     required this.cvSummary,
     this.coverLetter,
     this.employerNote,
+    this.candidateResponse,
     this.appliedAt,
   });
 
@@ -66,6 +68,9 @@ class Application {
       cvSummary: map['cvSummary'] as String,
       coverLetter: map['coverLetter'] as String?,
       employerNote: map['employerNote'] as String?,
+      candidateResponse: map.containsKey('candidateResponse')
+          ? map['candidateResponse'] as String?
+          : null,
       appliedAt: map['appliedAt'] as String?,
     );
   }
@@ -79,6 +84,7 @@ class Application {
       'cvSummary': cvSummary,
       'coverLetter': coverLetter,
       'employerNote': employerNote,
+      'candidateResponse': candidateResponse,
     };
   }
 }

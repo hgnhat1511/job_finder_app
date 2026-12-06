@@ -26,16 +26,60 @@ class MemberRepository {
     );
   }
 
+  static Future<int> updatePassword(String id, String hashedPassword) async {
+    Database db = await DbHelper.instance.database;
+    return await db.update(
+      'member',
+      {'password': hashedPassword},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  static Future<int> updateRole(String id, int roleId) async {
+    Database db = await DbHelper.instance.database;
+    return await db.update(
+      'member',
+      {'roleId': roleId},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
   static Future<int> delete(String id) async {
     Database db = await DbHelper.instance.database;
     return await db.delete('member', where: 'id = ?', whereArgs: [id]);
   }
 
   static Future<List<Member>> getMembers() async {
+    return searchMembers();
+  }
+
+  static Future<List<Member>> searchMembers({
+    String? keyword,
+    String? roleName,
+  }) async {
     Database db = await DbHelper.instance.database;
-    String sql =
-        "SELECT member.*, role.name AS roleName FROM member JOIN role ON member.roleId = role.id ORDER BY member.createdAt DESC";
-    List<Map<String, Object?>> data = await db.rawQuery(sql);
+    final List<String> conditions = [];
+    final List<Object?> args = [];
+
+    if (roleName != null && roleName.isNotEmpty && roleName != 'all') {
+      conditions.add('role.name = ?');
+      args.add(roleName);
+    }
+    if (keyword != null && keyword.trim().isNotEmpty) {
+      final String kw = '%${keyword.trim()}%';
+      conditions.add(
+        '(member.email LIKE ? OR member.givenName LIKE ? OR member.surname LIKE ? OR COALESCE(member.companyName, \'\') LIKE ?)',
+      );
+      args.addAll([kw, kw, kw, kw]);
+    }
+
+    final String whereClause =
+        conditions.isEmpty ? '' : 'WHERE ${conditions.join(' AND ')}';
+    final String sql =
+        "SELECT member.*, role.name AS roleName FROM member JOIN role ON member.roleId = role.id $whereClause ORDER BY member.createdAt DESC";
+    List<Map<String, Object?>> data = await db.rawQuery(sql, args);
     return data.map(Member.fromMap).toList();
   }
 

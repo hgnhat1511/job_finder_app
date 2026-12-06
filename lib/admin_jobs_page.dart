@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:job_finder_app/helper.dart';
 import 'package:job_finder_app/job.dart';
 import 'package:job_finder_app/job_repository.dart';
+import 'package:job_finder_app/notification_item.dart';
+import 'package:job_finder_app/notification_repository.dart';
 import 'package:job_finder_app/session_helper.dart';
 
 class AdminJobsPage extends StatefulWidget {
@@ -186,7 +188,7 @@ class _AdminJobsPageState extends State<AdminJobsPage> {
                     style:
                         ElevatedButton.styleFrom(backgroundColor: Colors.green),
                     onPressed: () =>
-                        _updateStatus(item.id!, 2, 'Đã duyệt tin "${item.title}"'),
+                        _updateStatus(item, 2, 'Đã duyệt tin "${item.title}"'),
                     icon: const Icon(Icons.check, size: 16, color: Colors.white),
                     label: const Text(
                       'Duyệt tin',
@@ -196,7 +198,7 @@ class _AdminJobsPageState extends State<AdminJobsPage> {
                 if (item.statusId != 0)
                   OutlinedButton.icon(
                     onPressed: () =>
-                        _updateStatus(item.id!, 0, 'Đã từ chối tin "${item.title}"'),
+                        _updateStatus(item, 0, 'Đã từ chối tin "${item.title}"'),
                     icon: const Icon(Icons.close, size: 16, color: Colors.red),
                     label: const Text(
                       'Từ chối',
@@ -206,7 +208,7 @@ class _AdminJobsPageState extends State<AdminJobsPage> {
                 if (item.statusId == 2)
                   OutlinedButton.icon(
                     onPressed: () =>
-                        _updateStatus(item.id!, 3, 'Đã đóng tin "${item.title}"'),
+                        _updateStatus(item, 3, 'Đã đóng tin "${item.title}"'),
                     icon: const Icon(Icons.lock_outline, size: 16),
                     label: const Text('Đóng'),
                   ),
@@ -223,8 +225,22 @@ class _AdminJobsPageState extends State<AdminJobsPage> {
     );
   }
 
-  Future<void> _updateStatus(int id, int statusId, String msg) async {
-    int ret = await JobRepository.updateStatus(id, statusId);
+  Future<void> _updateStatus(Job item, int statusId, String msg) async {
+    if (item.id == null) return;
+    int ret = await JobRepository.updateStatus(item.id!, statusId);
+    if (ret > 0) {
+      await NotificationRepository.add(
+        AppNotification(
+          recipientId: item.employerId,
+          title: 'Cập nhật kiểm duyệt tin tuyển dụng',
+          message:
+              'Tin "${item.title}" đã được Quản trị viên chuyển sang: ${Helper.jobStatusLabel(statusId)}.',
+          type: 'job_status',
+          relatedJobId: item.id,
+          targetRoute: '/employer_jobs',
+        ),
+      );
+    }
     if (!mounted) return;
     if (ret > 0) {
       showMessage(context, msg);

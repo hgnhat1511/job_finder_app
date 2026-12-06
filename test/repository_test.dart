@@ -11,6 +11,7 @@ import 'package:job_finder_app/job.dart';
 import 'package:job_finder_app/job_repository.dart';
 import 'package:job_finder_app/member.dart';
 import 'package:job_finder_app/member_repository.dart';
+import 'package:job_finder_app/notification_repository.dart';
 import 'package:job_finder_app/role_repository.dart';
 import 'package:job_finder_app/saved_job.dart';
 import 'package:job_finder_app/saved_job_repository.dart';
@@ -180,5 +181,92 @@ void main() {
     final appStats = await ApplicationRepository.getStatusStats();
     expect(appStats['Interview'], 1);
     expect(appStats['Accepted'], 1);
+  });
+
+  test('Password update, role change, member search, salary filter & sort work',
+      () async {
+    final cand = await MemberRepository.getMemberByEmail('ungvien@gmail.com');
+    expect(cand, isNotNull);
+
+    // Đổi / đặt lại mật khẩu bằng BCrypt
+    final String newHash = BCrypt.hashpw('newpass999', BCrypt.gensalt());
+    final int pwRet = await MemberRepository.updatePassword(cand!.id, newHash);
+    expect(pwRet, 1);
+
+    final updatedCand =
+        await MemberRepository.getMemberByEmail('ungvien@gmail.com');
+    expect(BCrypt.checkpw('newpass999', updatedCand!.password), isTrue);
+    expect(BCrypt.checkpw('123456', updatedCand.password), isFalse);
+
+    // Tìm kiếm & phân quyền thành viên
+    final employers = await MemberRepository.searchMembers(roleName: 'employer');
+    expect(employers.length, 2);
+    final fptSearch = await MemberRepository.searchMembers(keyword: 'FPT');
+    expect(fptSearch.length, 1);
+
+    await MemberRepository.updateRole(cand.id, 2);
+    final roleChanged = await MemberRepository.getMemberById(cand.id);
+    expect(roleChanged!.roleName, 'employer');
+
+    // Lọc lương tối thiểu & sắp xếp giảm dần
+    final highSalaryJobs = await JobRepository.searchApprovedJobs(
+      minSalary: 25,
+      sortBy: 'salary_desc',
+    );
+    expect(highSalaryJobs, isNotEmpty);
+    for (int i = 0; i < highSalaryJobs.length - 1; i++) {
+      expect(
+        highSalaryJobs[i].salaryMax >= highSalaryJobs[i + 1].salaryMax,
+        isTrue,
+      );
+    }
+
+    // Sửa nội dung CV khi ứng tuyển còn ở trạng thái Đã nộp
+    final apps = await ApplicationRepository.getByCandidate('cand_001');
+    final submitted = apps.where((a) => a.statusId == 1).toList();
+    expect(submitted, isNotEmpty);
+    await ApplicationRepository.updateCandidateContent(
+      submitted.first.id!,
+      'CV đã cập nhật kỹ năng mới',
+      'Thư ứng tuyển bổ sung',
+    );
+    final appsAfter = await ApplicationRepository.getByCandidate('cand_001');
+    expect(
+      appsAfter.firstWhere((a) => a.id == submitted.first.id).cvSummary,
+      'CV đã cập nhật kỹ năng mới',
+    );
+
+    // Ứng viên phản hồi lời mời phỏng vấn -> chuyển trạng thái sang Đã xác nhận PV (6) và gửi thông báo tới NTD + Admin
+    final interviewApp = appsAfter.firstWhere((a) => a.statusId == 3);
+    final int respRet = await ApplicationRepository.respondAsCandidate(
+      interviewApp,
+      responseText: 'Đồng ý tham gia phỏng vấn',
+      newStatusId: 6,
+      notifType: 'response_accept',
+      notifTitle: 'Ứng viên đồng ý tham gia phỏng vấn',
+    );
+    expect(respRet, 1);
+    final fetchedApp =
+        await ApplicationRepository.getCandidateApplicationForJob(
+      interviewApp.jobId,
+      'cand_001',
+    );
+    expect(fetchedApp?.candidateResponse, 'Đồng ý tham gia phỏng vấn');
+    expect(fetchedApp?.statusId, 6);
+
+    final empNotifs = await NotificationRepository.getByRecipient('emp_fpt_01');
+    expect(
+      empNotifs.any((n) => n.title == 'Ứng viên đồng ý tham gia phỏng vấn'),
+      isTrue,
+    );
+    final adminNotifs =
+        await NotificationRepository.getByRecipient('admin_001');
+    expect(
+      adminNotifs.any((n) => n.title == 'Ứng viên đồng ý tham gia phỏng vấn'),
+      isTrue,
+    );
+    expect(await NotificationRepository.countUnread('emp_fpt_01'), greaterThan(0));
+    await NotificationRepository.markAllAsRead('emp_fpt_01');
+    expect(await NotificationRepository.countUnread('emp_fpt_01'), 0);
   });
 }

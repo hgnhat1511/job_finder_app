@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:job_finder_app/helper.dart';
 import 'package:job_finder_app/job.dart';
 import 'package:job_finder_app/job_repository.dart';
+import 'package:job_finder_app/notification_repository.dart';
 import 'package:job_finder_app/session_helper.dart';
 
 class EmployerJobsPage extends StatefulWidget {
@@ -216,6 +217,16 @@ class _EmployerJobsPageState extends State<EmployerJobsPage> {
   Future<void> _onToggleClose(Job item, int newStatus, String msg) async {
     if (item.id == null) return;
     int ret = await JobRepository.updateStatus(item.id!, newStatus);
+    if (ret > 0 && newStatus == 1) {
+      await NotificationRepository.notifyByRole(
+        'admin',
+        title: 'Tin tuyển dụng mở lại chờ duyệt',
+        message: 'Nhà tuyển dụng đã mở lại tin "${item.title}" và gửi chờ kiểm duyệt.',
+        type: 'job_status',
+        relatedJobId: item.id,
+        targetRoute: '/admin_jobs',
+      );
+    }
     if (!mounted) return;
     if (ret > 0) {
       showMessage(context, msg);

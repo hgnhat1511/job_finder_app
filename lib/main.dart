@@ -7,11 +7,13 @@ import 'package:job_finder_app/admin_dashboard_page.dart';
 import 'package:job_finder_app/admin_jobs_page.dart';
 import 'package:job_finder_app/employer_applications_page.dart';
 import 'package:job_finder_app/employer_jobs_page.dart';
+import 'package:job_finder_app/forgot_password_page.dart';
 import 'package:job_finder_app/home_page.dart';
 import 'package:job_finder_app/job_detail_page.dart';
 import 'package:job_finder_app/login_page.dart';
 import 'package:job_finder_app/member_page.dart';
 import 'package:job_finder_app/my_applications_page.dart';
+import 'package:job_finder_app/notifications_page.dart';
 import 'package:job_finder_app/post_job_page.dart';
 import 'package:job_finder_app/profile_page.dart';
 import 'package:job_finder_app/register_page.dart';
@@ -44,6 +46,8 @@ class MainApp extends StatelessWidget {
         '/': (context) => const HomePage(title: 'Tuyển Dụng & Việc Làm'),
         '/login': (context) => const LoginPage(title: 'Đăng nhập'),
         '/register': (context) => const RegisterPage(title: 'Đăng ký'),
+        '/forgot_password': (context) =>
+            const ForgotPasswordPage(title: 'Quên mật khẩu'),
         '/profile': (context) => const ProfilePage(title: 'Hồ sơ cá nhân'),
         '/details': (context) => const JobDetailPage(title: 'Chi tiết việc làm'),
         '/post_job': (context) => const PostJobPage(title: 'Đăng tin tuyển dụng'),
@@ -61,6 +65,8 @@ class MainApp extends StatelessWidget {
             const AdminJobsPage(title: 'Kiểm duyệt tin tuyển dụng'),
         '/member': (context) => const MemberPage(title: 'Quản lý thành viên'),
         '/role': (context) => const RolePage(title: 'Vai trò hệ thống'),
+        '/notifications': (context) =>
+            const NotificationsPage(title: 'Thông báo'),
       },
     );
   }

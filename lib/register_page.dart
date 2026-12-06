@@ -18,6 +18,7 @@ class _RegisterPageState extends State<RegisterPage> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
   final _surnameController = TextEditingController();
   final _givenNameController = TextEditingController();
   final _phoneController = TextEditingController();
@@ -27,6 +28,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
   String _selectedRole = 'candidate';
   bool _obscurePassword = true;
+  bool _obscureConfirmPassword = true;
   bool _isSubmitting = false;
   String? _error;
 
@@ -34,6 +36,7 @@ class _RegisterPageState extends State<RegisterPage> {
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
     _surnameController.dispose();
     _givenNameController.dispose();
     _phoneController.dispose();
@@ -126,6 +129,37 @@ class _RegisterPageState extends State<RegisterPage> {
                     validator: (val) {
                       if (val == null || val.trim().length < 6) {
                         return 'Mật khẩu phải từ 6 ký tự trở lên';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _confirmPasswordController,
+                    obscureText: _obscureConfirmPassword,
+                    decoration: InputDecoration(
+                      labelText: 'Xác nhận mật khẩu *',
+                      prefixIcon: const Icon(Icons.lock_person_outlined),
+                      border: const OutlineInputBorder(),
+                      suffixIcon: IconButton(
+                        onPressed: () {
+                          setState(() {
+                            _obscureConfirmPassword = !_obscureConfirmPassword;
+                          });
+                        },
+                        icon: Icon(
+                          _obscureConfirmPassword
+                              ? Icons.visibility
+                              : Icons.visibility_off,
+                        ),
+                      ),
+                    ),
+                    validator: (val) {
+                      if (val == null || val.trim().isEmpty) {
+                        return 'Vui lòng xác nhận mật khẩu';
+                      }
+                      if (val.trim() != _passwordController.text.trim()) {
+                        return 'Mật khẩu xác nhận không khớp';
                       }
                       return null;
                     },

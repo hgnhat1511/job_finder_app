@@ -49,8 +49,27 @@ class SessionHelper {
     return shared.getString('companyName');
   }
 
+  static Future<String?> get rememberedEmail async {
+    SharedPreferences shared = await SharedPreferences.getInstance();
+    return shared.getString('rememberedEmail');
+  }
+
+  static Future<void> setRememberedEmail(String? email) async {
+    SharedPreferences shared = await SharedPreferences.getInstance();
+    if (email == null || email.trim().isEmpty) {
+      await shared.remove('rememberedEmail');
+    } else {
+      await shared.setString('rememberedEmail', email.trim());
+    }
+  }
+
   static Future<void> delete() async {
     SharedPreferences shared = await SharedPreferences.getInstance();
-    await shared.clear();
+    await shared.remove('memberId');
+    await shared.remove('role');
+    await shared.remove('email');
+    await shared.remove('givenName');
+    await shared.remove('surname');
+    await shared.remove('companyName');
   }
 }

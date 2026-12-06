@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:job_finder_app/application.dart';
 import 'package:job_finder_app/application_repository.dart';
 import 'package:job_finder_app/helper.dart';
@@ -6,6 +7,8 @@ import 'package:job_finder_app/job.dart';
 import 'package:job_finder_app/job_repository.dart';
 import 'package:job_finder_app/member.dart';
 import 'package:job_finder_app/member_repository.dart';
+import 'package:job_finder_app/notification_item.dart';
+import 'package:job_finder_app/notification_repository.dart';
 import 'package:job_finder_app/saved_job.dart';
 import 'package:job_finder_app/saved_job_repository.dart';
 import 'package:job_finder_app/session_helper.dart';
@@ -21,11 +24,14 @@ class JobDetailPage extends StatefulWidget {
 class _JobDetailPageState extends State<JobDetailPage> {
   int? _loadedJobId;
   Job? _job;
+  Member? _employer;
+  Application? _myApplication;
   List<Job> _related = [];
   String? _memberId;
   String? _role;
   bool _isSaved = false;
-  bool _hasApplied = false;
+  bool _isResponding = false;
+  bool get _hasApplied => _myApplication != null;
 
   @override
   void didChangeDependencies() {
@@ -39,28 +45,34 @@ class _JobDetailPageState extends State<JobDetailPage> {
 
   Future<void> _loadJob(int id) async {
     Job? obj = await JobRepository.getJob(id);
+    Member? emp;
     String? mid = await SessionHelper.memberId;
     String? role = await SessionHelper.role;
     bool saved = false;
-    bool applied = false;
+    Application? myApp;
     List<Job> related = [];
 
     if (obj != null) {
+      emp = await MemberRepository.getMemberById(obj.employerId);
       related = await JobRepository.getRelatedJobs(obj);
       if (mid != null) {
         saved = await SavedJobRepository.isSaved(mid, id);
-        applied = await ApplicationRepository.hasApplied(id, mid);
+        myApp = await ApplicationRepository.getCandidateApplicationForJob(
+          id,
+          mid,
+        );
       }
     }
 
     if (!mounted) return;
     setState(() {
       _job = obj;
+      _employer = emp;
+      _myApplication = myApp;
       _related = related;
       _memberId = mid;
       _role = role;
       _isSaved = saved;
-      _hasApplied = applied;
     });
   }
 
@@ -81,6 +93,11 @@ class _JobDetailPageState extends State<JobDetailPage> {
       appBar: AppBar(
         title: Text(widget._title),
         actions: [
+          IconButton(
+            tooltip: 'Sao chép thông tin tin tuyển dụng',
+            onPressed: _onCopySummary,
+            icon: const Icon(Icons.copy_all_outlined),
+          ),
           if (_memberId == null || _role == 'candidate')
             IconButton(
               tooltip: _isSaved ? 'Bỏ lưu' : 'Lưu việc làm',
@@ -168,6 +185,10 @@ class _JobDetailPageState extends State<JobDetailPage> {
                 ),
               ),
             ),
+            if (_role == 'candidate' && _myApplication != null) ...[
+              const SizedBox(height: 16),
+              _buildApplicationStatusCard(_myApplication!, job),
+            ],
             const SizedBox(height: 16),
             _sectionCard('Mô tả công việc', job.description),
             const SizedBox(height: 12),
@@ -302,7 +323,232 @@ class _JobDetailPageState extends State<JobDetailPage> {
           buildRow('Kinh nghiệm', item.experience!),
         buildRow('Hạn nộp hồ sơ', item.deadline),
         buildRow('Lượt ứng tuyển', '${item.applicantCount ?? 0} ứng viên'),
+        if (_employer != null)
+          buildRow(
+            'Liên hệ HR',
+            '${_employer!.fullName} (${_employer!.email})${_employer!.phone != null && _employer!.phone!.isNotEmpty ? ' • ${_employer!.phone}' : ''}',
+          ),
       ],
+    );
+  }
+
+  Widget _buildApplicationStatusCard(Application app, Job job) {
+    return Card(
+      color: Colors.blue.shade50.withAlpha(110),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Trạng thái hồ sơ ứng tuyển của bạn',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                Helper.statusBadge(
+                  Helper.applicationStatusLabel(app.statusId),
+                  Helper.applicationStatusColor(app.statusId),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text('Tóm tắt CV đã nộp: ${app.cvSummary}'),
+            if (app.employerNote != null && app.employerNote!.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.purple.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'Phản hồi Nhà tuyển dụng: ${app.employerNote}',
+                  style: TextStyle(
+                    color: Colors.purple.shade900,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+            ...Helper.buildCandidateResponseSection(
+              statusId: app.statusId,
+              candidateResponse: app.candidateResponse,
+              isBusy: _isResponding,
+              onAcceptInterview: () => _onRespondInterview(
+                app,
+                job,
+                response: 'Đồng ý tham gia phỏng vấn',
+                newStatusId: 6,
+                notifType: 'response_accept',
+                notifTitle: 'Ứng viên đồng ý tham gia phỏng vấn',
+                successMsg:
+                    'Đã xác nhận tham gia phỏng vấn & gửi thông báo tới NTD',
+                confirmTitle: 'Xác nhận tham gia phỏng vấn',
+                confirmMessage:
+                    'Xác nhận tham gia phỏng vấn vị trí "${job.title}" theo lịch hẹn từ nhà tuyển dụng?',
+              ),
+              onRescheduleInterview: () => _onPromptAndRespond(
+                app,
+                job,
+                title: 'Đề xuất đổi lịch phỏng vấn',
+                label: 'Thời gian / Ghi chú đề xuất *',
+                hint:
+                    'Ví dụ: Xin dời lịch sang 09:00 sáng thứ Bảy hoặc chiều thứ Hai',
+                prefix: 'Đề xuất đổi lịch: ',
+                newStatusId: null,
+                notifType: 'response_reschedule',
+                notifTitle: 'Ứng viên đề xuất đổi lịch phỏng vấn',
+                successMsg:
+                    'Đã gửi đề xuất đổi lịch & thông báo tới Nhà tuyển dụng',
+                requiredField: true,
+              ),
+              onDeclineInterview: () => _onPromptAndRespond(
+                app,
+                job,
+                title: 'Từ chối lời mời phỏng vấn',
+                label: 'Lý do từ chối (tùy chọn)',
+                hint: 'Ví dụ: Đã nhận được công việc phù hợp khác',
+                prefix: 'Từ chối tham gia phỏng vấn',
+                newStatusId: 5,
+                notifType: 'response_decline',
+                notifTitle: 'Ứng viên từ chối tham gia phỏng vấn',
+                successMsg:
+                    'Đã chuyển trạng thái Từ chối & gửi thông báo tới NTD',
+                requiredField: false,
+              ),
+              onAcceptOffer: () => _onRespondInterview(
+                app,
+                job,
+                response: 'Đồng ý nhận việc',
+                newStatusId: 7,
+                notifType: 'response_accept',
+                notifTitle: 'Ứng viên xác nhận nhận việc',
+                successMsg: 'Đã xác nhận nhận việc & gửi thông báo tới NTD',
+                confirmTitle: 'Xác nhận nhận việc',
+                confirmMessage:
+                    'Xác nhận nhận thư mời làm việc cho vị trí "${job.title}"?',
+              ),
+              onDeclineOffer: () => _onPromptAndRespond(
+                app,
+                job,
+                title: 'Từ chối nhận việc',
+                label: 'Lý do từ chối (tùy chọn)',
+                hint: 'Ví dụ: Lý do cá nhân / đã chọn hướng khác',
+                prefix: 'Từ chối nhận việc',
+                newStatusId: 5,
+                notifType: 'response_decline',
+                notifTitle: 'Ứng viên từ chối nhận việc',
+                successMsg:
+                    'Đã chuyển trạng thái Từ chối & gửi thông báo tới NTD',
+                requiredField: false,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _persistAndReloadResponse(
+    Application app,
+    int jobId, {
+    required String responseText,
+    int? newStatusId,
+    required String notifType,
+    required String notifTitle,
+    required String successMsg,
+  }) async {
+    setState(() => _isResponding = true);
+    try {
+      final int ret = await ApplicationRepository.respondAsCandidate(
+        app,
+        responseText: responseText,
+        newStatusId: newStatusId,
+        notifType: notifType,
+        notifTitle: notifTitle,
+      );
+      if (!mounted) return;
+      if (ret > 0) {
+        await _loadJob(jobId);
+        if (!mounted) return;
+        showMessage(context, successMsg);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isResponding = false);
+      }
+    }
+  }
+
+  Future<void> _onRespondInterview(
+    Application app,
+    Job job, {
+    required String response,
+    int? newStatusId,
+    required String notifType,
+    required String notifTitle,
+    required String successMsg,
+    required String confirmTitle,
+    required String confirmMessage,
+  }) async {
+    if (app.id == null || job.id == null) return;
+    final bool ok = await Helper.confirmAction(
+      context,
+      title: confirmTitle,
+      message: confirmMessage,
+      confirmText: 'Xác nhận',
+      confirmColor: Colors.green.shade700,
+    );
+    if (!ok || !mounted) return;
+    await _persistAndReloadResponse(
+      app,
+      job.id!,
+      responseText: response,
+      newStatusId: newStatusId,
+      notifType: notifType,
+      notifTitle: notifTitle,
+      successMsg: successMsg,
+    );
+  }
+
+  Future<void> _onPromptAndRespond(
+    Application app,
+    Job job, {
+    required String title,
+    required String label,
+    required String hint,
+    required String prefix,
+    int? newStatusId,
+    required String notifType,
+    required String notifTitle,
+    required String successMsg,
+    required bool requiredField,
+  }) async {
+    if (app.id == null || job.id == null) return;
+    final String? text = await Helper.promptTextDialog(
+      context,
+      title: title,
+      label: label,
+      hint: hint,
+      requiredField: requiredField,
+    );
+    if (text == null || !mounted) return;
+    final String fullMsg = requiredField
+        ? '$prefix$text'
+        : (text.isEmpty ? prefix : '$prefix: $text');
+    await _persistAndReloadResponse(
+      app,
+      job.id!,
+      responseText: fullMsg,
+      newStatusId: newStatusId,
+      notifType: notifType,
+      notifTitle: notifTitle,
+      successMsg: successMsg,
     );
   }
 
@@ -447,77 +693,17 @@ class _JobDetailPageState extends State<JobDetailPage> {
       if (member?.bio != null && member!.bio!.isNotEmpty) member.bio!,
     ].join('\n');
 
-    final cvController = TextEditingController(text: prefill);
-    final letterController = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-
     bool? submitted = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Ứng tuyển: ${_job!.title}'),
-        content: SizedBox(
-          width: 460,
-          child: Form(
-            key: formKey,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: cvController,
-                    maxLines: 4,
-                    decoration: const InputDecoration(
-                      labelText: 'Tóm tắt CV / Kinh nghiệm & Kỹ năng *',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (v) => v == null || v.trim().isEmpty
-                        ? 'Vui lòng nhập tóm tắt kinh nghiệm / CV'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: letterController,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Thư ứng tuyển (Cover Letter)',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Hủy'),
-          ),
-          ElevatedButton.icon(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
-              final app = Application(
-                jobId: _job!.id!,
-                candidateId: _memberId!,
-                statusId: 1,
-                cvSummary: cvController.text.trim(),
-                coverLetter: letterController.text.trim().isEmpty
-                    ? null
-                    : letterController.text.trim(),
-              );
-              int ret = await ApplicationRepository.add(app);
-              if (!ctx.mounted) return;
-              Navigator.pop(ctx, ret > 0);
-            },
-            icon: const Icon(Icons.send),
-            label: const Text('Gửi hồ sơ'),
-          ),
-        ],
+      builder: (_) => _ApplyJobDialog(
+        jobTitle: _job!.title,
+        jobId: _job!.id!,
+        employerId: _job!.employerId,
+        candidateId: _memberId!,
+        candidateName: member?.fullName ?? 'Ứng viên',
+        prefillCv: prefill,
       ),
     );
-
-    cvController.dispose();
-    letterController.dispose();
 
     if (submitted == true && mounted) {
       showMessage(context, 'Nộp hồ sơ ứng tuyển thành công!');
@@ -528,10 +714,156 @@ class _JobDetailPageState extends State<JobDetailPage> {
   void _onAdminUpdateStatus(int newStatus, String msg) async {
     if (_job?.id == null) return;
     int ret = await JobRepository.updateStatus(_job!.id!, newStatus);
+    if (ret > 0) {
+      await NotificationRepository.add(
+        AppNotification(
+          recipientId: _job!.employerId,
+          title: 'Cập nhật trạng thái tin tuyển dụng',
+          message:
+              'Tin "${_job!.title}" đã được Quản trị viên chuyển sang: ${Helper.jobStatusLabel(newStatus)}.',
+          type: 'job_status',
+          relatedJobId: _job!.id,
+          targetRoute: '/employer_jobs',
+        ),
+      );
+    }
     if (!mounted) return;
     if (ret > 0) {
       showMessage(context, msg);
       await _loadJob(_job!.id!);
     }
+  }
+
+  Future<void> _onCopySummary() async {
+    if (_job == null) return;
+    final j = _job!;
+    final String summary = '''
+Vị trí: ${j.title}
+Công ty: ${j.companyName}
+Mức lương: ${Helper.formatSalary(j.salaryMin, j.salaryMax)}
+Địa điểm: ${j.location} (${j.jobType})
+Hạn nộp hồ sơ: ${j.deadline}
+'''.trim();
+    await Clipboard.setData(ClipboardData(text: summary));
+    if (!mounted) return;
+    showMessage(context, 'Đã sao chép tóm tắt tin tuyển dụng');
+  }
+}
+
+class _ApplyJobDialog extends StatefulWidget {
+  final String jobTitle;
+  final int jobId;
+  final String employerId;
+  final String candidateId;
+  final String candidateName;
+  final String prefillCv;
+
+  const _ApplyJobDialog({
+    required this.jobTitle,
+    required this.jobId,
+    required this.employerId,
+    required this.candidateId,
+    required this.candidateName,
+    required this.prefillCv,
+  });
+
+  @override
+  State<_ApplyJobDialog> createState() => _ApplyJobDialogState();
+}
+
+class _ApplyJobDialogState extends State<_ApplyJobDialog> {
+  late final TextEditingController _cvController;
+  final TextEditingController _letterController = TextEditingController();
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _cvController = TextEditingController(text: widget.prefillCv);
+  }
+
+  @override
+  void dispose() {
+    _cvController.dispose();
+    _letterController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Ứng tuyển: ${widget.jobTitle}'),
+      content: SizedBox(
+        width: 460,
+        child: Form(
+          key: _formKey,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: _cvController,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Tóm tắt CV / Kinh nghiệm & Kỹ năng *',
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: (v) => v == null || v.trim().isEmpty
+                      ? 'Vui lòng nhập tóm tắt kinh nghiệm / CV'
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: _letterController,
+                  maxLines: 3,
+                  decoration: const InputDecoration(
+                    labelText: 'Thư ứng tuyển (Cover Letter)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Hủy'),
+        ),
+        ElevatedButton.icon(
+          onPressed: () async {
+            if (!_formKey.currentState!.validate()) return;
+            final nav = Navigator.of(context);
+            final app = Application(
+              jobId: widget.jobId,
+              candidateId: widget.candidateId,
+              statusId: 1,
+              cvSummary: _cvController.text.trim(),
+              coverLetter: _letterController.text.trim().isEmpty
+                  ? null
+                  : _letterController.text.trim(),
+            );
+            final int ret = await ApplicationRepository.add(app);
+            if (ret > 0) {
+              await NotificationRepository.notifyEmployerAndAdmins(
+                employerId: widget.employerId,
+                title: 'Hồ sơ ứng tuyển mới',
+                message:
+                    '${widget.candidateName} vừa nộp hồ sơ ứng tuyển vị trí "${widget.jobTitle}".',
+                type: 'application',
+                relatedJobId: widget.jobId,
+                relatedApplicationId: ret,
+                targetRoute: '/employer_applications',
+              );
+            }
+            if (!mounted) return;
+            nav.pop(ret > 0);
+          },
+          icon: const Icon(Icons.send),
+          label: const Text('Gửi hồ sơ'),
+        ),
+      ],
+    );
   }
 }

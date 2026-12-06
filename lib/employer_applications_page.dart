@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:job_finder_app/application.dart';
 import 'package:job_finder_app/application_repository.dart';
 import 'package:job_finder_app/helper.dart';
+import 'package:job_finder_app/notification_item.dart';
+import 'package:job_finder_app/notification_repository.dart';
 import 'package:job_finder_app/session_helper.dart';
 
 class EmployerApplicationsPage extends StatefulWidget {
@@ -100,7 +102,9 @@ class _EmployerApplicationsPageState extends State<EmployerApplicationsPage> {
                             _chip(1, 'Đã nộp'),
                             _chip(2, 'Đang xem xét'),
                             _chip(3, 'Mời phỏng vấn'),
+                            _chip(6, 'Đã xác nhận PV'),
                             _chip(4, 'Trúng tuyển'),
+                            _chip(7, 'Đã nhận việc'),
                             _chip(5, 'Từ chối'),
                           ],
                         ),
@@ -148,9 +152,10 @@ class _EmployerApplicationsPageState extends State<EmployerApplicationsPage> {
             Row(
               children: [
                 CircleAvatar(
-                  child: Text(
-                    (item.candidateName ?? 'U').substring(0, 1).toUpperCase(),
-                  ),
+                  child: Text(() {
+                    final String name = (item.candidateName ?? '').trim();
+                    return name.isEmpty ? 'U' : name.substring(0, 1).toUpperCase();
+                  }()),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -209,14 +214,44 @@ class _EmployerApplicationsPageState extends State<EmployerApplicationsPage> {
                 ),
               ),
             ],
-            const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
-              child: ElevatedButton.icon(
-                onPressed: () => _onUpdateApplication(item),
-                icon: const Icon(Icons.edit_note, size: 18),
-                label: const Text('Cập nhật trạng thái'),
+            if (item.candidateResponse != null &&
+                item.candidateResponse!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.teal.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: Colors.teal.shade200),
+                ),
+                child: Text(
+                  'Phản hồi ứng viên: ${item.candidateResponse}',
+                  style: TextStyle(
+                    color: Colors.teal.shade900,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
+            ],
+            const SizedBox(height: 10),
+            Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (item.statusId <= 2)
+                  OutlinedButton.icon(
+                    onPressed: () => _onQuickInviteInterview(item),
+                    icon: const Icon(Icons.event_available, size: 18),
+                    label: const Text('Mời phỏng vấn'),
+                  ),
+                ElevatedButton.icon(
+                  onPressed: () => _onUpdateApplication(item),
+                  icon: const Icon(Icons.edit_note, size: 18),
+                  label: const Text('Cập nhật trạng thái'),
+                ),
+              ],
             ),
           ],
         ),
@@ -224,80 +259,167 @@ class _EmployerApplicationsPageState extends State<EmployerApplicationsPage> {
     );
   }
 
-  Future<void> _onUpdateApplication(Application item) async {
-    int selectedStatus = item.statusId;
-    final noteController = TextEditingController(text: item.employerNote ?? '');
-
-    bool? saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Xử lý hồ sơ: ${item.candidateName ?? ''}'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                DropdownButtonFormField<int>(
-                  initialValue: selectedStatus,
-                  decoration: const InputDecoration(
-                    labelText: 'Trạng thái hồ sơ',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: const [
-                    DropdownMenuItem(value: 1, child: Text('Đã nộp')),
-                    DropdownMenuItem(value: 2, child: Text('Đang xem xét')),
-                    DropdownMenuItem(value: 3, child: Text('Mời phỏng vấn')),
-                    DropdownMenuItem(value: 4, child: Text('Trúng tuyển')),
-                    DropdownMenuItem(value: 5, child: Text('Từ chối')),
-                  ],
-                  onChanged: (val) {
-                    if (val != null) {
-                      setDialogState(() => selectedStatus = val);
-                    }
-                  },
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: noteController,
-                  maxLines: 3,
-                  decoration: const InputDecoration(
-                    labelText: 'Ghi chú / Lịch phỏng vấn gửi ứng viên',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Hủy'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                if (item.id == null) return;
-                int ret = await ApplicationRepository.updateStatus(
-                  item.id!,
-                  selectedStatus,
-                  employerNote: noteController.text.trim().isEmpty
-                      ? null
-                      : noteController.text.trim(),
-                );
-                if (!ctx.mounted) return;
-                Navigator.pop(ctx, ret > 0);
-              },
-              child: const Text('Lưu'),
-            ),
-          ],
-        ),
-      ),
+  Future<void> _onQuickInviteInterview(Application item) async {
+    if (item.id == null) return;
+    final String? note = await Helper.promptTextDialog(
+      context,
+      title: 'Gửi lời mời phỏng vấn: ${item.candidateName ?? ''}',
+      label: 'Lịch hẹn & Hình thức phỏng vấn *',
+      hint: 'Ví dụ: Mời phỏng vấn lúc 14:00 thứ Sáu qua Google Meet',
+      confirmText: 'Gửi lời mời',
+      requiredField: true,
     );
+    if (note == null || note.isEmpty || !mounted) return;
+    final int ret = await ApplicationRepository.updateStatus(
+      item.id!,
+      3,
+      employerNote: note,
+      resetCandidateResponse: true,
+    );
+    if (ret > 0) {
+      await NotificationRepository.add(
+        AppNotification(
+          recipientId: item.candidateId,
+          title: 'Lời mời phỏng vấn mới',
+          message:
+              'Nhà tuyển dụng mời bạn phỏng vấn vị trí "${item.jobTitle ?? ''}": $note',
+          type: 'interview',
+          relatedJobId: item.jobId,
+          relatedApplicationId: item.id,
+          targetRoute: '/my_applications',
+        ),
+      );
+    }
+    if (!mounted) return;
+    if (ret > 0) {
+      showMessage(context, 'Đã gửi lời mời phỏng vấn & thông báo cho ứng viên');
+      _loadData();
+    }
+  }
 
-    noteController.dispose();
+  Future<void> _onUpdateApplication(Application item) async {
+    if (item.id == null) return;
+    final bool? saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _UpdateApplicationStatusDialog(item: item),
+    );
     if (saved == true && mounted) {
       showMessage(context, 'Đã cập nhật trạng thái hồ sơ');
       _loadData();
     }
+  }
+}
+
+class _UpdateApplicationStatusDialog extends StatefulWidget {
+  final Application item;
+  const _UpdateApplicationStatusDialog({required this.item});
+
+  @override
+  State<_UpdateApplicationStatusDialog> createState() =>
+      _UpdateApplicationStatusDialogState();
+}
+
+class _UpdateApplicationStatusDialogState
+    extends State<_UpdateApplicationStatusDialog> {
+  late int _selectedStatus;
+  late final TextEditingController _noteController;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedStatus = widget.item.statusId;
+    _noteController =
+        TextEditingController(text: widget.item.employerNote ?? '');
+  }
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('Xử lý hồ sơ: ${widget.item.candidateName ?? ''}'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DropdownButtonFormField<int>(
+              initialValue: _selectedStatus,
+              decoration: const InputDecoration(
+                labelText: 'Trạng thái hồ sơ',
+                border: OutlineInputBorder(),
+              ),
+              items: const [
+                DropdownMenuItem(value: 1, child: Text('Đã nộp')),
+                DropdownMenuItem(value: 2, child: Text('Đang xem xét')),
+                DropdownMenuItem(value: 3, child: Text('Mời phỏng vấn')),
+                DropdownMenuItem(value: 6, child: Text('Đã xác nhận PV')),
+                DropdownMenuItem(value: 4, child: Text('Trúng tuyển')),
+                DropdownMenuItem(value: 7, child: Text('Đã nhận việc')),
+                DropdownMenuItem(value: 5, child: Text('Từ chối')),
+              ],
+              onChanged: (val) {
+                if (val != null) {
+                  setState(() => _selectedStatus = val);
+                }
+              },
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _noteController,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Ghi chú / Lịch phỏng vấn gửi ứng viên',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Hủy'),
+        ),
+        ElevatedButton(
+          onPressed: () async {
+            final nav = Navigator.of(context);
+            final String note = _noteController.text.trim();
+            final int ret = await ApplicationRepository.updateStatus(
+              widget.item.id!,
+              _selectedStatus,
+              employerNote: note.isEmpty ? null : note,
+              resetCandidateResponse: _selectedStatus != widget.item.statusId,
+            );
+            if (ret > 0) {
+              final String statusLabel =
+                  Helper.applicationStatusLabel(_selectedStatus);
+              final String suffix = note.isEmpty ? '' : ' Ghi chú: $note';
+              await NotificationRepository.add(
+                AppNotification(
+                  recipientId: widget.item.candidateId,
+                  title: _selectedStatus == 3
+                      ? 'Lời mời phỏng vấn mới'
+                      : 'Cập nhật trạng thái hồ sơ ($statusLabel)',
+                  message:
+                      'Hồ sơ ứng tuyển vị trí "${widget.item.jobTitle ?? ''}" đã chuyển sang trạng thái "$statusLabel".$suffix',
+                  type: _selectedStatus == 3 ? 'interview' : 'application',
+                  relatedJobId: widget.item.jobId,
+                  relatedApplicationId: widget.item.id,
+                  targetRoute: '/my_applications',
+                ),
+              );
+            }
+            if (!mounted) return;
+            nav.pop(ret > 0);
+          },
+          child: const Text('Lưu'),
+        ),
+      ],
+    );
   }
 }

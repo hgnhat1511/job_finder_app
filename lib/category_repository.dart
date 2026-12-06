@@ -25,6 +25,20 @@ class CategoryRepository {
     );
   }
 
+  static Future<int> countJobs(int categoryId) async {
+    Database db = await DbHelper.instance.database;
+    List<Map<String, Object?>> data = await db.rawQuery(
+      '''
+      SELECT COUNT(job.id) AS total
+      FROM job
+      JOIN subCategory ON job.subCategoryId = subCategory.id
+      WHERE subCategory.categoryId = ?
+      ''',
+      [categoryId],
+    );
+    return (data.first['total'] as num?)?.toInt() ?? 0;
+  }
+
   static Future<int> delete(int id) async {
     Database db = await DbHelper.instance.database;
     return await db.delete('category', where: 'id = ?', whereArgs: [id]);

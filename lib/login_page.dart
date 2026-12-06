@@ -18,8 +18,25 @@ class _LoginPageState extends State<LoginPage> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _rememberEmail = true;
   bool _isSubmitting = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadRememberedEmail();
+  }
+
+  Future<void> _loadRememberedEmail() async {
+    final String? savedEmail = await SessionHelper.rememberedEmail;
+    if (savedEmail != null && savedEmail.isNotEmpty && mounted) {
+      setState(() {
+        _emailController.text = savedEmail;
+        _rememberEmail = true;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -103,7 +120,33 @@ class _LoginPageState extends State<LoginPage> {
                       return null;
                     },
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      InkWell(
+                        onTap: () =>
+                            setState(() => _rememberEmail = !_rememberEmail),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Checkbox(
+                              value: _rememberEmail,
+                              onChanged: (val) => setState(
+                                  () => _rememberEmail = val ?? false),
+                            ),
+                            const Text('Ghi nhớ email'),
+                          ],
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _isSubmitting ? null : _onForgotPassword,
+                        child: const Text('Quên mật khẩu?'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
                   if (_error != null) ...[
                     Text(
                       _error!,
@@ -197,6 +240,21 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  void _onForgotPassword() async {
+    final Object? recoveredEmail = await Navigator.pushNamed(
+      context,
+      '/forgot_password',
+      arguments: _emailController.text.trim(),
+    );
+    if (recoveredEmail is String && recoveredEmail.isNotEmpty && mounted) {
+      setState(() {
+        _emailController.text = recoveredEmail;
+        _passwordController.clear();
+        _error = null;
+      });
+    }
+  }
+
   void _onLogin() async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
@@ -220,6 +278,7 @@ class _LoginPageState extends State<LoginPage> {
 
       if (BCrypt.checkpw(password, member.password)) {
         await SessionHelper.save(member);
+        await SessionHelper.setRememberedEmail(_rememberEmail ? email : null);
         if (!mounted) return;
         showMessage(context, 'Đăng nhập thành công (${Helper.roleLabel(member.roleName)})');
         Navigator.pop(context, true);

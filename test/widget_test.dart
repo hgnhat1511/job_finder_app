@@ -64,13 +64,20 @@ void main() {
     // Tìm kiếm theo từ khóa Flutter
     await tester.enterText(find.byType(TextField).first, 'Flutter');
     await pumpUntilFound(tester, find.text('Tìm thấy 2 việc làm đang tuyển'));
+    await tester.ensureVisible(
+      find.text('Thực tập sinh Mobile Flutter'),
+    );
+    await tester.pump();
     expect(
-      find.text('Lập trình viên Flutter (Middle/Senior)'),
+      find.text('Thực tập sinh Mobile Flutter'),
       findsOneWidget,
     );
 
     // Mở trang chi tiết việc làm
-    await tester.tap(find.text('Chi tiết').first);
+    final detailBtn = find.text('Chi tiết').first;
+    await tester.ensureVisible(detailBtn);
+    await tester.pump();
+    await tester.tap(detailBtn);
     await pumpUntilFound(tester, find.text('Đăng nhập để ứng tuyển'));
 
     expect(find.text('Chi tiết việc làm'), findsOneWidget);
@@ -149,7 +156,7 @@ void main() {
     await tester.pump();
 
     await tester.tap(find.widgetWithText(ElevatedButton, 'Đăng nhập'));
-    await pumpUntilFound(tester, find.textContaining('Ứng viên'));
+    await pumpUntilFound(tester, find.textContaining('• Ứng viên'));
     await tester.pumpAndSettle();
 
     // Mở chi tiết một việc chưa ứng tuyển (vd QA Automation Engineer)
@@ -157,7 +164,10 @@ void main() {
     await pumpUntilFound(tester, find.text('Tìm thấy 1 việc làm đang tuyển'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Chi tiết').first);
+    final qaDetail = find.text('Chi tiết').first;
+    await tester.ensureVisible(qaDetail);
+    await tester.pump();
+    await tester.tap(qaDetail);
     await pumpUntilFound(tester, find.text('Ứng tuyển ngay'));
 
     await tester.tap(find.text('Ứng tuyển ngay'));
@@ -240,6 +250,10 @@ void main() {
       '123456',
     );
     await tester.enterText(
+      find.widgetWithText(TextFormField, 'Xác nhận mật khẩu *'),
+      '123456',
+    );
+    await tester.enterText(
       find.widgetWithText(TextFormField, 'Họ *'),
       'Nguyễn',
     );
@@ -262,7 +276,7 @@ void main() {
     await tester.tap(find.text('Ứng viên'));
     await tester.pump();
     await tester.tap(find.widgetWithText(ElevatedButton, 'Đăng nhập'));
-    await pumpUntilFound(tester, find.textContaining('Ứng viên'));
+    await pumpUntilFound(tester, find.textContaining('• Ứng viên'));
     await tester.pumpAndSettle();
 
     // Kiểm tra Hồ sơ cá nhân, Việc đã lưu, Lịch sử ứng tuyển
@@ -315,5 +329,314 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Hồ sơ ứng tuyển nhận được'));
     await pumpUntilFound(tester, find.text('Cập nhật trạng thái'));
+  });
+
+  testWidgets('Forgot password OTP flow resets password and logs in',
+      (WidgetTester tester) async {
+    await tester.runAsync(() async {
+      await DbHelper.instance.database;
+    });
+
+    await tester.pumpWidget(const MainApp());
+    await pumpUntilFound(tester, find.text('Tìm thấy 10 việc làm đang tuyển'));
+
+    await tester.tap(find.text('Đăng nhập'));
+    await pumpUntilFound(tester, find.text('Quên mật khẩu?'));
+
+    await tester.tap(find.text('Quên mật khẩu?'));
+    await pumpUntilFound(tester, find.text('Khôi phục mật khẩu'));
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Email đã đăng ký *'),
+      'ungvien@gmail.com',
+    );
+    await tester.tap(find.text('Gửi mã xác thực OTP'));
+    await pumpUntilFound(
+      tester,
+      find.textContaining('Mã OTP mô phỏng gửi tới'),
+    );
+
+    // Đọc mã OTP 6 chữ số được hiển thị trên banner mô phỏng Email
+    final otpWidget = tester
+        .widgetList<SelectableText>(find.byType(SelectableText))
+        .firstWhere((w) => RegExp(r'^\d{6}$').hasMatch(w.data ?? ''));
+    final String otp = otpWidget.data!;
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Mã OTP (6 chữ số) *'),
+      otp,
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Mật khẩu mới (tối thiểu 6 ký tự) *'),
+      '654321',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Xác nhận mật khẩu mới *'),
+      '654321',
+    );
+
+    final resetBtn = find.widgetWithText(ElevatedButton, 'Đặt lại mật khẩu');
+    await tester.ensureVisible(resetBtn);
+    await tester.pump();
+    await tester.tap(resetBtn);
+    await pumpUntilFound(tester, find.text('Đăng nhập tài khoản'));
+    await tester.pumpAndSettle();
+
+    // Đăng nhập bằng mật khẩu mới vừa đặt lại
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Mật khẩu'),
+      '654321',
+    );
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Đăng nhập'));
+    await pumpUntilFound(tester, find.textContaining('Ứng viên'));
+  });
+
+  testWidgets('Candidate responds to Interview invitation on MyApplicationsPage and JobDetailPage',
+      (WidgetTester tester) async {
+    await tester.runAsync(() async {
+      await DbHelper.instance.database;
+    });
+
+    await tester.pumpWidget(const MainApp());
+    await pumpUntilFound(tester, find.text('Tìm thấy 10 việc làm đang tuyển'));
+
+    await tester.tap(find.text('Đăng nhập').first);
+    await pumpUntilFound(tester, find.text('Đăng nhập tài khoản'));
+    await tester.ensureVisible(find.text('Ứng viên'));
+    await tester.pump();
+    await tester.tap(find.text('Ứng viên'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Đăng nhập'));
+    await pumpUntilFound(tester, find.textContaining('• Ứng viên'));
+    await tester.pumpAndSettle();
+
+    // Vào Lịch sử ứng tuyển -> thấy nút Đồng ý tham gia / Đề xuất đổi lịch / Từ chối
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lịch sử ứng tuyển'));
+    await pumpUntilFound(tester, find.text('Đồng ý tham gia'));
+
+    final acceptBtn = find.text('Đồng ý tham gia');
+    await tester.ensureVisible(acceptBtn);
+    await tester.pump();
+    await tester.tap(acceptBtn);
+    await pumpUntilFound(tester, find.text('Xác nhận tham gia phỏng vấn'));
+
+    await tester.tap(
+      find.widgetWithText(ElevatedButton, 'Đồng ý tham gia').last,
+    );
+    await pumpUntilFound(
+      tester,
+      find.text('Phản hồi của bạn: Đồng ý tham gia phỏng vấn'),
+    );
+    await tester.pumpAndSettle();
+
+    // Sau khi Đồng ý, trạng thái chuyển sang Đã xác nhận PV và các lựa chọn còn lại bị khóa
+    expect(find.text('Đã xác nhận PV'), findsWidgets);
+    expect(
+      find.text(
+        'Đã chốt phản hồi và cập nhật trạng thái — các lựa chọn khác đã được khóa.',
+      ),
+      findsOneWidget,
+    );
+    final ElevatedButton acceptAfter = tester.widget<ElevatedButton>(
+      find.widgetWithText(ElevatedButton, 'Đồng ý tham gia'),
+    );
+    final OutlinedButton rescheduleAfter = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, 'Đề xuất đổi lịch'),
+    );
+    final TextButton declineAfter = tester.widget<TextButton>(
+      find.widgetWithText(TextButton, 'Từ chối'),
+    );
+    expect(acceptAfter.onPressed, isNull);
+    expect(rescheduleAfter.onPressed, isNull);
+    expect(declineAfter.onPressed, isNull);
+
+    // Bấm Xem tin trên tin đã xác nhận PV -> kiểm tra JobDetailPage cũng đồng bộ trạng thái & khóa lựa chọn
+    final viewJobButtons = find.text('Xem tin');
+    await tester.ensureVisible(viewJobButtons.last);
+    await tester.pump();
+    await tester.tap(viewJobButtons.last);
+    await pumpUntilFound(
+      tester,
+      find.text('Trạng thái hồ sơ ứng tuyển của bạn'),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Phản hồi của bạn: Đồng ý tham gia phỏng vấn'),
+      findsOneWidget,
+    );
+    expect(find.text('Đã xác nhận PV'), findsOneWidget);
+    expect(
+      find.text(
+        'Đã chốt phản hồi và cập nhật trạng thái — các lựa chọn khác đã được khóa.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets(
+      'Decline interview dialog closes cleanly, moves status to Rejected, locks options, and notifies Employer',
+      (WidgetTester tester) async {
+    await tester.runAsync(() async {
+      final db = await DbHelper.instance.database;
+      await db.update(
+        'application',
+        {'statusId': 3, 'candidateResponse': null},
+        where: 'id = ?',
+        whereArgs: [1],
+      );
+    });
+
+    await tester.pumpWidget(const MainApp());
+    await pumpUntilFound(tester, find.text('Tìm thấy 10 việc làm đang tuyển'));
+
+    await tester.tap(find.text('Đăng nhập').first);
+    await pumpUntilFound(tester, find.text('Đăng nhập tài khoản'));
+    await tester.ensureVisible(find.text('Ứng viên'));
+    await tester.pump();
+    await tester.tap(find.text('Ứng viên'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Đăng nhập'));
+    await pumpUntilFound(tester, find.textContaining('• Ứng viên'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lịch sử ứng tuyển'));
+    await pumpUntilFound(tester, find.text('Đồng ý tham gia'));
+    await tester.pumpAndSettle();
+
+    // Kiểm tra bấm Từ chối -> Hủy -> bấm lại Từ chối -> Xác nhận từ chối
+    final declineBtn = find.widgetWithText(TextButton, 'Từ chối');
+    await tester.ensureVisible(declineBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(declineBtn);
+    await pumpUntilFound(tester, find.text('Từ chối lời mời phỏng vấn'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithText(TextButton, 'Hủy'));
+    for (int i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    expect(find.text('Từ chối lời mời phỏng vấn'), findsNothing);
+
+    await tester.tap(declineBtn);
+    await pumpUntilFound(tester, find.text('Từ chối lời mời phỏng vấn'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Lý do từ chối (tùy chọn)'),
+      'Bận lịch công tác',
+    );
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Xác nhận từ chối'));
+    await pumpUntilFound(
+      tester,
+      find.text('Phản hồi của bạn: Từ chối tham gia phỏng vấn: Bận lịch công tác'),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Đã chốt phản hồi và cập nhật trạng thái — các lựa chọn khác đã được khóa.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<ElevatedButton>(
+            find.widgetWithText(ElevatedButton, 'Đồng ý tham gia'),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<OutlinedButton>(
+            find.widgetWithText(OutlinedButton, 'Đề xuất đổi lịch'),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(
+      tester
+          .widget<TextButton>(
+            find.widgetWithText(TextButton, 'Từ chối'),
+          )
+          .onPressed,
+      isNull,
+    );
+
+    // Kiểm tra Nhà tuyển dụng FPT nhận được thông báo từ chối trên màn hình Thông báo
+    await tester.tap(find.byType(BackButton).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Đăng xuất'));
+    await pumpUntilFound(tester, find.text('Đăng nhập'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Đăng nhập').first);
+    await pumpUntilFound(tester, find.text('Đăng nhập tài khoản'));
+    await tester.ensureVisible(find.text('Nhà tuyển dụng (FPT)'));
+    await tester.pump();
+    await tester.tap(find.text('Nhà tuyển dụng (FPT)'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Đăng nhập'));
+    await pumpUntilFound(tester, find.byIcon(Icons.notifications_outlined));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.notifications_outlined));
+    await pumpUntilFound(
+      tester,
+      find.text('Ứng viên từ chối tham gia phỏng vấn'),
+    );
+    expect(find.textContaining('Bận lịch công tác'), findsWidgets);
+
+    await tester.tap(find.text('Ứng viên từ chối tham gia phỏng vấn').first);
+    await pumpUntilFound(tester, find.textContaining('Ứng viên cho tin #'));
+  });
+
+  testWidgets('Employer quick-invites candidate to interview and sends notification',
+      (WidgetTester tester) async {
+    await tester.runAsync(() async {
+      await DbHelper.instance.database;
+    });
+
+    await tester.pumpWidget(const MainApp());
+    await pumpUntilFound(tester, find.text('Tìm thấy 10 việc làm đang tuyển'));
+
+    await tester.tap(find.text('Đăng nhập').first);
+    await pumpUntilFound(tester, find.text('Đăng nhập tài khoản'));
+    await tester.ensureVisible(find.text('Nhà tuyển dụng (FPT)'));
+    await tester.pump();
+    await tester.tap(find.text('Nhà tuyển dụng (FPT)'));
+    await tester.pump();
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Đăng nhập'));
+    await pumpUntilFound(tester, find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.menu));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hồ sơ ứng tuyển nhận được'));
+    await pumpUntilFound(tester, find.text('Mời phỏng vấn'));
+    await tester.pumpAndSettle();
+
+    final quickInviteBtn = find.widgetWithText(OutlinedButton, 'Mời phỏng vấn').first;
+    await tester.ensureVisible(quickInviteBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(quickInviteBtn);
+    await pumpUntilFound(tester, find.text('Gửi lời mời'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Lịch hẹn & Hình thức phỏng vấn *'),
+      'Phỏng vấn trực tiếp 10:00 sáng thứ Ba',
+    );
+    await tester.tap(find.widgetWithText(ElevatedButton, 'Gửi lời mời'));
+    await pumpUntilFound(
+      tester,
+      find.textContaining('Phỏng vấn trực tiếp 10:00 sáng thứ Ba'),
+    );
   });
 }
